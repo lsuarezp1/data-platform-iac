@@ -1,0 +1,50 @@
+# ─── Terraform ────────────────────────────────────────────────────────────────
+**/.terraform/
+**/.terraform.lock.hcl
+*.tfstate
+*.tfstate.backup
+*.tfstate.*.backup
+tfplan
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# ─── Sensitive / local variable files ────────────────────────────────────────
+# Keep terraform.tfvars (non-sensitive defaults) but exclude secret overrides
+*.auto.tfvars
+*.auto.tfvars.json
+secrets.tfvars
+secrets.*.tfvars
+local.tfvars
+
+# ─── Environment / secrets ───────────────────────────────────────────────────
+.env
+.env.*
+*.pem
+*.key
+
+# ─── OS / editors ─────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# ─── Python (if any helper scripts) ──────────────────────────────────────────
+__pycache__/
+*.pyc
+.venv/
+
+# ─── Node (if any JS tooling) ────────────────────────────────────────────────
+node_modules/
+
+# ─── CI artefacts ─────────────────────────────────────────────────────────────
+plan_output.txt

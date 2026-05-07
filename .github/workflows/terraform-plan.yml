@@ -1,0 +1,127 @@
+###############################################################################
+# GitHub Actions: Terraform Plan
+# Triggers: Pull Requests targeting main
+# Posts a plan comment on the PR for each environment changed
+###############################################################################
+name: Terraform Plan
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "environments/**"
+      - "modules/**"
+
+permissions:
+  id-token: write     # Required for OIDC (no long-lived AWS keys)
+  contents: read
+  pull-requests: write # Post plan as PR comment
+
+env:
+  TF_VERSION: "1.6.6"
+  AWS_REGION: "us-east-1"
+
+jobs:
+  # ─────────────────────────────────────────────────────────────────────────
+  # Detect which environments actually changed
+  # ─────────────────────────────────────────────────────────────────────────
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      dev:  ${{ steps.filter.outputs.dev }}
+      qa:   ${{ steps.filter.outputs.qa }}
+      prod: ${{ steps.filter.outputs.prod }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v2
+        id: filter
+        with:
+          filters: |
+            dev:
+              - 'environments/dev/**'
+              - 'modules/**'
+            qa:
+              - 'environments/qa/**'
+              - 'modules/**'
+            prod:
+              - 'environments/prod/**'
+              - 'modules/**'
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # Plan job (matrix across environments)
+  # ─────────────────────────────────────────────────────────────────────────
+  plan:
+    needs: detect-changes
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - env: dev
+            changed: ${{ needs.detect-changes.outputs.dev }}
+          - env: qa
+            changed: ${{ needs.detect-changes.outputs.qa }}
+          - env: prod
+            changed: ${{ needs.detect-changes.outputs.prod }}
+    if: ${{ matrix.changed == 'true' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # ── AWS Authentication via OIDC (no long-lived keys) ──────────────────
+      # Exam topic: IAM OIDC provider, temporary credentials (best practice)
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: terraform-plan-${{ matrix.env }}
+
+      # ── Terraform Setup ───────────────────────────────────────────────────
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Init
+        working-directory: environments/${{ matrix.env }}
+        run: terraform init -input=false
+
+      - name: Terraform Validate
+        working-directory: environments/${{ matrix.env }}
+        run: terraform validate
+
+      - name: Terraform Plan
+        id: plan
+        working-directory: environments/${{ matrix.env }}
+        run: |
+          terraform plan -no-color -input=false \
+            -out=tfplan \
+            -var="databricks_account_id=${{ secrets.DATABRICKS_ACCOUNT_ID }}" \
+            -var="databricks_client_id=${{ secrets.DATABRICKS_CLIENT_ID }}" \
+            -var="databricks_client_secret=${{ secrets.DATABRICKS_CLIENT_SECRET }}" \
+            2>&1 | tee plan_output.txt
+        continue-on-error: true
+
+      # ── Post plan as PR comment ───────────────────────────────────────────
+      - name: Comment Plan on PR
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const plan = fs.readFileSync('environments/${{ matrix.env }}/plan_output.txt', 'utf8');
+            const maxLen = 60000;
+            const truncated = plan.length > maxLen ? plan.slice(0, maxLen) + '\n... (truncated)' : plan;
+            const status = '${{ steps.plan.outcome }}' === 'success' ? '✅' : '❌';
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: `## ${status} Terraform Plan — \`${{ matrix.env }}\`\n\n<details><summary>Show Plan</summary>\n\n\`\`\`hcl\n${truncated}\n\`\`\`\n</details>`
+            });
+
+      - name: Fail if Plan Failed
+        if: steps.plan.outcome == 'failure'
+        run: exit 1

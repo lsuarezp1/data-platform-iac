@@ -1,0 +1,69 @@
+###############################################################################
+# GitHub Actions: Terraform Destroy
+# Triggers: Manual only (workflow_dispatch) — prevents accidental destruction
+# Requires environment approval for qa and prod
+###############################################################################
+name: Terraform Destroy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environment to destroy (dev | qa | prod)"
+        required: true
+        type: choice
+        options: [dev, qa, prod]
+      confirm:
+        description: "Type 'destroy' to confirm"
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  TF_VERSION: "1.6.6"
+  AWS_REGION: "us-east-1"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate confirmation
+        run: |
+          if [ "${{ github.event.inputs.confirm }}" != "destroy" ]; then
+            echo "❌ Confirmation failed. Type 'destroy' to proceed."
+            exit 1
+          fi
+          echo "✅ Confirmed — proceeding with destroy of ${{ github.event.inputs.environment }}"
+
+  destroy:
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}  # Requires approval for qa/prod
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: terraform-destroy-${{ github.event.inputs.environment }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "${{ env.TF_VERSION }}" }
+
+      - name: Terraform Init
+        working-directory: environments/${{ github.event.inputs.environment }}
+        run: terraform init -input=false
+
+      - name: Terraform Destroy
+        working-directory: environments/${{ github.event.inputs.environment }}
+        run: |
+          terraform destroy -auto-approve -input=false \
+            -var="databricks_account_id=${{ secrets.DATABRICKS_ACCOUNT_ID }}" \
+            -var="databricks_client_id=${{ secrets.DATABRICKS_CLIENT_ID }}" \
+            -var="databricks_client_secret=${{ secrets.DATABRICKS_CLIENT_SECRET }}"

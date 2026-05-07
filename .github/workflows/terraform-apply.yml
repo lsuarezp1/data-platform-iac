@@ -1,0 +1,156 @@
+###############################################################################
+# GitHub Actions: Terraform Apply
+# Triggers: Push to main (i.e., PR merged)
+# Applies each environment sequentially: dev → qa → prod
+# prod requires manual approval (GitHub Environments protection rule)
+###############################################################################
+name: Terraform Apply
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "environments/**"
+      - "modules/**"
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  TF_VERSION: "1.6.6"
+  AWS_REGION: "us-east-1"
+
+jobs:
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      dev:  ${{ steps.filter.outputs.dev }}
+      qa:   ${{ steps.filter.outputs.qa }}
+      prod: ${{ steps.filter.outputs.prod }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: dorny/paths-filter@v2
+        id: filter
+        with:
+          filters: |
+            dev:
+              - 'environments/dev/**'
+              - 'modules/**'
+            qa:
+              - 'environments/qa/**'
+              - 'modules/**'
+            prod:
+              - 'environments/prod/**'
+              - 'modules/**'
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # Apply: Dev (no approval gate)
+  # ─────────────────────────────────────────────────────────────────────────
+  apply-dev:
+    needs: detect-changes
+    if: ${{ needs.detect-changes.outputs.dev == 'true' }}
+    runs-on: ubuntu-latest
+    environment: dev   # GitHub Environment — can add reviewers here
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: terraform-apply-dev
+
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "${{ env.TF_VERSION }}" }
+
+      - name: Terraform Init
+        working-directory: environments/dev
+        run: terraform init -input=false
+
+      - name: Terraform Apply
+        working-directory: environments/dev
+        run: |
+          terraform apply -auto-approve -input=false \
+            -var="databricks_account_id=${{ secrets.DATABRICKS_ACCOUNT_ID }}" \
+            -var="databricks_client_id=${{ secrets.DATABRICKS_CLIENT_ID }}" \
+            -var="databricks_client_secret=${{ secrets.DATABRICKS_CLIENT_SECRET }}"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # Apply: QA (runs after dev succeeds)
+  # ─────────────────────────────────────────────────────────────────────────
+  apply-qa:
+    needs: [detect-changes, apply-dev]
+    if: |
+      always() &&
+      needs.detect-changes.outputs.qa == 'true' &&
+      (needs.apply-dev.result == 'success' || needs.apply-dev.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment: qa
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: terraform-apply-qa
+
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "${{ env.TF_VERSION }}" }
+
+      - name: Terraform Init
+        working-directory: environments/qa
+        run: terraform init -input=false
+
+      - name: Terraform Apply
+        working-directory: environments/qa
+        run: |
+          terraform apply -auto-approve -input=false \
+            -var="databricks_account_id=${{ secrets.DATABRICKS_ACCOUNT_ID }}" \
+            -var="databricks_client_id=${{ secrets.DATABRICKS_CLIENT_ID }}" \
+            -var="databricks_client_secret=${{ secrets.DATABRICKS_CLIENT_SECRET }}"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # Apply: Prod (requires manual approval via GitHub Environments)
+  # Exam topic: Change management, promotion gates
+  # ─────────────────────────────────────────────────────────────────────────
+  apply-prod:
+    needs: [detect-changes, apply-qa]
+    if: |
+      always() &&
+      needs.detect-changes.outputs.prod == 'true' &&
+      (needs.apply-qa.result == 'success' || needs.apply-qa.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment: prod  # ← Configure required_reviewers in GitHub Environments
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: terraform-apply-prod
+
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "${{ env.TF_VERSION }}" }
+
+      - name: Terraform Init
+        working-directory: environments/prod
+        run: terraform init -input=false
+
+      - name: Terraform Apply
+        working-directory: environments/prod
+        run: |
+          terraform apply -auto-approve -input=false \
+            -var="databricks_account_id=${{ secrets.DATABRICKS_ACCOUNT_ID }}" \
+            -var="databricks_client_id=${{ secrets.DATABRICKS_CLIENT_ID }}" \
+            -var="databricks_client_secret=${{ secrets.DATABRICKS_CLIENT_SECRET }}"
