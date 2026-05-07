@@ -13,21 +13,21 @@
 ┌─────────────────────────────────────────────────────────┐
 │  AWS Account                                            │
 │                                                         │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  │
-│  │  Dev VPC     │  │  QA VPC      │  │  Prod VPC    │  │
-│  │ 10.10.0.0/16 │  │ 10.20.0.0/16 │  │ 10.30.0.0/16 │  │
-│  │              │  │              │  │              │  │
-│  │ Databricks   │  │ Databricks   │  │ Databricks   │  │
-│  │ Workspace    │  │ Workspace    │  │ Workspace    │  │
-│  └──────────────┘  └──────────────┘  └──────────────┘  │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐   │
+│  │  Dev VPC     │  │  QA VPC      │  │  Prod VPC    │   │
+│  │ 10.10.0.0/16 │  │ 10.20.0.0/16 │  │ 10.30.0.0/16 │   │
+│  │              │  │              │  │              │   │
+│  │ Databricks   │  │ Databricks   │  │ Databricks   │   │
+│  │ Workspace    │  │ Workspace    │  │ Workspace    │   │
+│  └──────────────┘  └──────────────┘  └──────────────┘   │
 │                                                         │
-│  S3 Delta Lake (medallion per environment)             │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌────────┐ │
-│  │  Bronze  │→ │  Silver  │→ │   Gold   │  │ Chkpts │ │
-│  │ (raw)    │  │ (cleaned)│  │(business)│  │        │ │
-│  └──────────┘  └──────────┘  └──────────┘  └────────┘ │
+│  S3 Delta Lake (medallion per environment)              │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌────────┐   │
+│  │  Bronze  │→ │  Silver  │→ │   Gold   │  │ Chkpts │   │
+│  │ (raw)    │  │ (cleaned)│  │(business)│  │        │   │
+│  └──────────┘  └──────────┘  └──────────┘  └────────┘   │
 │                                                         │
-│  Remote State: S3 bucket + DynamoDB lock table         │
+│  Remote State: S3 bucket + DynamoDB lock table          │
 └─────────────────────────────────────────────────────────┘
 ```
 
